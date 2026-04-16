@@ -1,0 +1,27 @@
+#按集群实际修改 storageClassName；无 RWX 时 API 存储需改为 RWO 且副本数=1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dify-redis-pvc
+  namespace: dify
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 8Gi
+  storageClassName: cephfs-storage
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dify-api-storage-pvc
+  namespace: dify
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: cephfs-storage

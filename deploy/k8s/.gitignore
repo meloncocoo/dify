@@ -1,0 +1,5 @@
+manifests/dify-secrets.yaml
+manifests/plugin-daemon-secret.yaml
+# 若 Secret 使用编号文件名，同样勿提交
+manifests/04-dify-secrets.yaml
+manifests/05-plugin-daemon-secret.yaml

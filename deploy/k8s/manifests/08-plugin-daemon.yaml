@@ -1,0 +1,155 @@
+# 依赖 Secret：kubectl apply -f 05-plugin-daemon-secret.example.yaml（复制为 plugin-daemon-secret.yaml）
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dify-plugin-daemon
+  namespace: dify
+spec:
+  type: ClusterIP
+  selector:
+    app: dify-plugin-daemon
+  ports:
+    - name: http
+      port: 5002
+      targetPort: 5002
+    - name: debug
+      port: 5003
+      targetPort: 5003
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dify-plugin-daemon
+  namespace: dify
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dify-plugin-daemon
+  template:
+    metadata:
+      labels:
+        app: dify-plugin-daemon
+    spec:
+      containers:
+        - name: plugin-daemon
+          image: harbor.gentech-online.com:7443/library/langgenius/dify-plugin-daemon:0.5.3-local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SERVER_PORT
+              value: "5002"
+            - name: SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dify-plugin-daemon-secret
+                  key: PLUGIN_DAEMON_KEY
+
+            # plugin-daemon 回调 Dify API
+            - name: DIFY_INNER_API_URL
+              value: "http://dify-api:5001"
+            - name: DIFY_INNER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dify-plugin-daemon-secret
+                  key: PLUGIN_DIFY_INNER_API_KEY
+            - name: PLUGIN_REMOTE_INSTALLING_HOST
+              value: "0.0.0.0"
+            - name: PLUGIN_REMOTE_INSTALLING_PORT
+              value: "5003"
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: DB_USERNAME
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: DB_PASSWORD
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: DB_HOST
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: DB_PORT
+            # 必须与主库 dify 分开（与 docker-compose 的 DB_PLUGIN_DATABASE 一致）
+            # 在 PostgreSQL 上先执行: CREATE DATABASE dify_plugin; 并授权 DB 用户
+            - name: DB_DATABASE
+              value: "dify_plugin"
+            - name: REDIS_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: REDIS_HOST
+            - name: REDIS_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: REDIS_PORT
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dify-secrets
+                  key: REDIS_PASSWORD
+
+            # 常用默认项（可先保留）
+            - name: DB_SSL_MODE
+              value: "disable"
+            - name: PPROF_ENABLED
+              value: "false"
+            - name: PLUGIN_STORAGE_TYPE
+              value: "local"
+            - name: PLUGIN_STORAGE_LOCAL_ROOT
+              value: "/app/storage"
+            - name: PLUGIN_WORKING_PATH
+              value: "/app/storage/cwd"
+            - name: FORCE_VERIFYING_SIGNATURE
+              value: "true"
+            - name: PYTHON_ENV_INIT_TIMEOUT
+              value: "120"
+            - name: PLUGIN_MAX_EXECUTION_TIMEOUT
+              value: "600"
+            - name: PLUGIN_STDIO_BUFFER_SIZE
+              value: "1024"
+            - name: PLUGIN_STDIO_MAX_BUFFER_SIZE
+              value: "5242880"
+
+          ports:
+            - containerPort: 5002
+              name: http
+            - containerPort: 5003
+              name: debug
+
+          volumeMounts:
+            - name: plugin-daemon-storage
+              mountPath: /app/storage
+
+          readinessProbe:
+            tcpSocket:
+              port: 5002
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: 5002
+            initialDelaySeconds: 15
+            periodSeconds: 20
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+
+      volumes:
+        - name: plugin-daemon-storage
+          emptyDir: {}

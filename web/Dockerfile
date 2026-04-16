@@ -1,6 +1,6 @@
 # base image
-FROM node:22-alpine AS base
-LABEL maintainer="takatost@gmail.com"
+FROM harbor.gentech-online.com:7443/library/node:22-alpine AS base
+LABEL maintainer="melon.zhou@gentech-online.com"
 
 # if you located in China, you can use aliyun mirror to speed up
 # RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories

@@ -1,0 +1,101 @@
+# 源自 docker/ssrf_proxy/；K8s 内通过 env 替换模板变量（与 docker-entrypoint.sh 一致）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dify-ssrf-config
+  namespace: dify
+data:
+  docker-entrypoint.sh: |
+    #!/bin/bash
+    set -e
+    echo "[ENTRYPOINT] re-create snakeoil self-signed certificate removed in the build process"
+    if [ ! -f /etc/ssl/private/ssl-cert-snakeoil.key ]; then
+      /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite > /dev/null 2>&1
+    fi
+    tail -F /var/log/squid/access.log 2>/dev/null &
+    tail -F /var/log/squid/error.log 2>/dev/null &
+    tail -F /var/log/squid/store.log 2>/dev/null &
+    tail -F /var/log/squid/cache.log 2>/dev/null &
+    echo "[ENTRYPOINT] replacing environment variables in the template"
+    awk '{
+        while (match($0, /\${[A-Za-z_][A-Za-z_0-9]*}/)) {
+            var = substr($0, RSTART+2, RLENGTH-3)
+            val = ENVIRON[var]
+            $0 = substr($0, 1, RSTART-1) val substr($0, RSTART+RLENGTH)
+        }
+        print
+    }' /etc/squid/squid.conf.template > /etc/squid/squid.conf
+    /usr/sbin/squid -Nz
+    echo "[ENTRYPOINT] starting squid"
+    exec /usr/sbin/squid -f /etc/squid/squid.conf -NYC 1
+  squid.conf.template: |
+    acl localnet src 0.0.0.1-0.255.255.255
+    acl localnet src 10.0.0.0/8
+    acl localnet src 100.64.0.0/10
+    acl localnet src 169.254.0.0/16
+    acl localnet src 172.16.0.0/12
+    acl localnet src 192.168.0.0/16
+    acl localnet src fc00::/7
+    acl localnet src fe80::/10
+    acl SSL_ports port 443
+    acl Safe_ports port 80
+    acl Safe_ports port 21
+    acl Safe_ports port 443
+    acl Safe_ports port 70
+    acl Safe_ports port 210
+    acl Safe_ports port 1025-65535
+    acl Safe_ports port 280
+    acl Safe_ports port 488
+    acl Safe_ports port 591
+    acl Safe_ports port 777
+    acl CONNECT method CONNECT
+    acl allowed_domains dstdomain .marketplace.dify.ai
+    http_access allow allowed_domains
+    http_access deny !Safe_ports
+    http_access deny CONNECT !SSL_ports
+    http_access allow localhost manager
+    http_access deny manager
+    http_access allow localhost
+    # K8s：无 conf.d 挂载时关闭 include，避免 squid 启动失败
+    # include /etc/squid/conf.d/*.conf
+    http_access deny all
+    tcp_outgoing_address 0.0.0.0
+    http_port ${HTTP_PORT}
+    coredump_dir ${COREDUMP_DIR}
+    refresh_pattern ^ftp:		1440	20%	10080
+    refresh_pattern ^gopher:	1440	0%	1440
+    refresh_pattern -i (/cgi-bin/|\?) 0	0%	0
+    refresh_pattern \/(Packages|Sources)(|\.bz2|\.gz|\.xz)$ 0 0% 0 refresh-ims
+    refresh_pattern \/Release(|\.gpg)$ 0 0% 0 refresh-ims
+    refresh_pattern \/InRelease$ 0 0% 0 refresh-ims
+    refresh_pattern \/(Translation-.*)(|\.bz2|\.gz|\.xz)$ 0 0% 0 refresh-ims
+    refresh_pattern .		0	20%	4320
+    http_port ${REVERSE_PROXY_PORT} accel vhost
+    cache_peer ${SANDBOX_HOST} parent ${SANDBOX_PORT} 0 no-query originserver
+    acl src_all src all
+    http_access allow src_all
+    client_request_buffer_max_size 100 MB
+    max_filedescriptors 65536
+    connect_timeout 30 seconds
+    request_timeout 2 minutes
+    read_timeout 2 minutes
+    client_lifetime 5 minutes
+    shutdown_lifetime 30 seconds
+    server_persistent_connections on
+    client_persistent_connections on
+    persistent_request_timeout 30 seconds
+    pconn_timeout 1 minute
+    client_db on
+    server_idle_pconn_timeout 2 minutes
+    client_idle_pconn_timeout 2 minutes
+    quick_abort_min 16 KB
+    quick_abort_max 16 MB
+    quick_abort_pct 95
+    memory_cache_mode disk
+    cache_mem 256 MB
+    maximum_object_size_in_memory 512 KB
+    dns_timeout 30 seconds
+    dns_retransmit_interval 5 seconds
+    logformat dify_log %ts.%03tu %6tr %>a %Ss/%03>Hs %<st %rm %ru %[un %Sh/%<a %mt
+    access_log daemon:/var/log/squid/access.log dify_log
+    logfile_rotate 10

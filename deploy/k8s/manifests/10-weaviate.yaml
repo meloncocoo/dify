@@ -1,0 +1,83 @@
+# 默认向量库为 weaviate 时使用；镜像与 docker-compose 中 weaviate 段一致，请同步到 Harbor
+apiVersion: v1
+kind: Service
+metadata:
+  name: dify-weaviate
+  namespace: dify
+spec:
+  selector:
+    app: dify-weaviate
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: dify-weaviate
+  namespace: dify
+spec:
+  serviceName: dify-weaviate
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dify-weaviate
+  template:
+    metadata:
+      labels:
+        app: dify-weaviate
+    spec:
+      containers:
+        - name: weaviate
+          image: harbor.gentech-online.com:7443/library/semitechnologies/weaviate:1.27.0
+          ports:
+            - containerPort: 8080
+              name: http
+            - containerPort: 50051
+              name: grpc
+          env:
+            - name: PERSISTENCE_DATA_PATH
+              value: /var/lib/weaviate
+            - name: QUERY_DEFAULTS_LIMIT
+              value: "25"
+            - name: AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED
+              value: "false"
+            - name: DEFAULT_VECTORIZER_MODULE
+              value: none
+            - name: CLUSTER_HOSTNAME
+              value: node1
+            - name: AUTHENTICATION_APIKEY_ENABLED
+              value: "true"
+            - name: AUTHENTICATION_APIKEY_ALLOWED_KEYS
+              value: WVF5YThaHlkYwhGUSmCRgsX3tD5ngdN8pkih
+            - name: AUTHENTICATION_APIKEY_USERS
+              value: hello@dify.ai
+            - name: AUTHORIZATION_ADMINLIST_ENABLED
+              value: "true"
+            - name: AUTHORIZATION_ADMINLIST_USERS
+              value: hello@dify.ai
+            - name: DISABLE_TELEMETRY
+              value: "false"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/weaviate
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
+        storageClassName: cephfs-storage

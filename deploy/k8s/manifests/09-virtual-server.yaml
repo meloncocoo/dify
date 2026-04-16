@@ -1,0 +1,59 @@
+# NGINX Ingress Operator / F5 NGINX VirtualServer（apiVersion: k8s.nginx.org/v1）
+# 将 spec.host 改为实际域名；路径顺序与 docker/nginx/conf.d/default.conf.template 一致
+apiVersion: k8s.nginx.org/v1
+kind: VirtualServer
+metadata:
+  name: dify
+  namespace: dify
+spec:
+  host: dify-qas.gentech-online.com
+  upstreams:
+    - name: dify-web-upstream
+      service: dify-web
+      port: 3000
+    - name: dify-api-upstream
+      service: dify-api
+      port: 5001
+      buffering: false
+      connect-timeout: 30s
+      read-timeout: 600s
+      send-timeout: 600s
+    - name: dify-plugin-upstream
+      service: dify-plugin-daemon
+      port: 5002
+  routes:
+    - path: /console/api
+      action:
+        pass: dify-api-upstream
+      location-snippets: |
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+    - path: /api
+      action:
+        pass: dify-api-upstream
+      location-snippets: |
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+    - path: /v1
+      action:
+        pass: dify-api-upstream
+    - path: /files
+      action:
+        pass: dify-api-upstream
+    - path: /explore
+      action:
+        pass: dify-web-upstream
+    - path: /e/
+      action:
+        pass: dify-plugin-upstream
+    - path: /mcp
+      action:
+        pass: dify-api-upstream
+    - path: /triggers
+      action:
+        pass: dify-api-upstream
+    - path: /
+      action:
+        pass: dify-web-upstream

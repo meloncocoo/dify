@@ -1,5 +1,5 @@
 # base image
-FROM python:3.12-slim-bookworm AS base
+FROM harbor.gentech-online.com:7443/library/python:3.12-slim-bookworm AS base
 
 WORKDIR /app/api
 
